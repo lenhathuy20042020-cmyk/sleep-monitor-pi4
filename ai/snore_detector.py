@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
+ort.set_default_logger_severity(3)
 
 from ai.features import extract_audio_features
 
