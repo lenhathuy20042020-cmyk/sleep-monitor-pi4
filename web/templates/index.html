@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Sleep Monitor — Live Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: #94a3b8; margin-bottom: 20px; font-size: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 16px; border: 1px solid #334155; }
+    .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+    .val { font-size: 28px; font-weight: 700; margin-top: 6px; }
+    .alert { background: #7f1d1d; border-color: #ef4444; }
+    .actions { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+    button { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    button.warn { background: #dc2626; }
+    .chart-box { background: #1e293b; border-radius: 12px; padding: 16px; border: 1px solid #334155; height: 320px; }
+  </style>
+</head>
+<body>
+  <h1>Hệ thống Đánh giá Chất lượng Giấc ngủ (Edge AI)</h1>
+  <div class="sub">Chế độ giả lập trên Laptop WSL2 • Cổng 5050 • Cập nhật mỗi 1 giây</div>
+
+  <div class="actions">
+    <button class="warn" onclick="sim('apnea')">Giả lập ngưng thở (15s)</button>
+    <button onclick="sim('snore')">Giả lập tiếng ngáy (10s)</button>
+  </div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Nhịp tim (HLK-LD6002)</div><div class="val" id="hr">--</div></div>
+    <div class="card" id="rrCard"><div class="label">Nhịp thở (HLK-LD6002)</div><div class="val" id="rr">--</div></div>
+    <div class="card" id="audioCard"><div class="label">Âm thanh (ICS-43434)</div><div class="val" id="audio">--</div></div>
+    <div class="card"><div class="label">Môi trường (BME680)</div><div class="val" id="env" style="font-size:20px">--</div></div>
+  </div>
+
+  <div class="chart-box"><canvas id="vitalChart"></canvas></div>
+
+  <script>
+    const ctx = document.getElementById('vitalChart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          { label: 'Nhịp tim (BPM)', data: [], borderColor: '#f43f5e', borderWidth: 2, pointRadius: 1.5, tension: 0.4 },
+          { label: 'Nhịp thở (Lần/phút)', data: [], borderColor: '#38bdf8', borderWidth: 2, pointRadius: 1.5, tension: 0.4 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 250 },
+        scales: { y: { min: 0, max: 90 } }
+      }
+    });
+
+    async function sim(evt) {
+      await fetch('/api/simulate/' + evt, { method: 'POST' });
+      poll();
+    }
+
+    async function poll() {
+      const res = await fetch('/api/live');
+      const d = await res.json();
+      if (d.latest_vital) {
+        document.getElementById('hr').textContent = d.latest_vital.heart_rate + ' BPM';
+        const rrText = d.latest_vital.apnea_flag ? 'CẢNH BÁO NGƯNG THỞ!' : (d.latest_vital.breath_rate + ' rpm');
+        document.getElementById('rr').textContent = rrText;
+        document.getElementById('rrCard').className = d.latest_vital.apnea_flag ? 'card alert' : 'card';
+      }
+      if (d.latest_audio) {
+        const snore = d.latest_audio.is_snore ? `NGÁY (${Math.round(d.latest_audio.snore_conf*100)}%)` : 'Yên tĩnh';
+        document.getElementById('audio').textContent = `${d.latest_audio.db_level} dB • ${snore}`;
+        document.getElementById('audioCard').className = d.latest_audio.is_snore ? 'card alert' : 'card';
+      }
+      if (d.latest_env) {
+        const t = d.latest_env.temperature ?? '--';
+        const h = d.latest_env.humidity ?? '--';
+        const v = d.latest_env.voc_ohms != null ? (d.latest_env.voc_ohms / 1000).toFixed(0) : '--';
+        document.getElementById('env').textContent = `${t}°C | ${h}% | ${v} kΩ`;
+      }
+      if (d.history && d.history.length) {
+        chart.data.labels = d.history.map(x => x.ts);
+        chart.data.datasets[0].data = d.history.map(x => x.heart_rate);
+        chart.data.datasets[1].data = d.history.map(x => x.breath_rate);
+        chart.update('none');
+      }
+    }
+    setInterval(poll, 1000);
+    poll();
+  </script>
+</body>
+</html>

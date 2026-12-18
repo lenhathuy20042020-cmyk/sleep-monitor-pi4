@@ -1,0 +1,8 @@
+pyserial
+smbus2
+bme680
+sounddevice
+numpy
+scipy
+onnxruntime
+flask
