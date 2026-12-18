@@ -126,3 +126,54 @@ class SleepDatabase:
             "latest_env": dict(env) if env else None,
             "history": history,
         }
+
+    def list_sessions(self) -> list:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT s.id, s.started_at, s.mode, COUNT(v.id) AS sample_count
+                   FROM sleep_sessions s
+                   LEFT JOIN vital_signs v ON v.session_id = s.id
+                   GROUP BY s.id
+                   ORDER BY s.id DESC"""
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_session_data(self, session_id: int):
+        with self._connect() as conn:
+            session = conn.execute(
+                "SELECT id, started_at, mode FROM sleep_sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+            if not session:
+                return None
+            vitals = [
+                dict(r)
+                for r in conn.execute(
+                    """SELECT ts, heart_rate, breath_rate, breath_amp, motion, apnea_flag
+                       FROM vital_signs WHERE session_id = ? ORDER BY id ASC""",
+                    (session_id,),
+                ).fetchall()
+            ]
+            audio_events = [
+                dict(r)
+                for r in conn.execute(
+                    """SELECT ts, db_level, is_snore, snore_conf
+                       FROM audio_events WHERE session_id = ? ORDER BY id ASC""",
+                    (session_id,),
+                ).fetchall()
+            ]
+            environment = [
+                dict(r)
+                for r in conn.execute(
+                    """SELECT ts, temperature, humidity, pressure, voc_ohms
+                       FROM environment WHERE session_id = ? ORDER BY id ASC""",
+                    (session_id,),
+                ).fetchall()
+            ]
+
+        return {
+            "session": dict(session),
+            "vitals": vitals,
+            "audio_events": audio_events,
+            "environment": environment,
+        }
